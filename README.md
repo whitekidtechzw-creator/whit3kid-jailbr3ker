@@ -10,8 +10,8 @@ WHIT3KID-JAILBR3KER is a responsive AI developer command center with a Node.js b
 
 - Futuristic black and crimson responsive interface.
 - AI workspace with chat history for the current browser session.
-- Gemini, Groq and OpenRouter provider support.
-- Automatic provider fallback (Gemini → Groq → OpenRouter).
+- Gemini, Groq and OpenRouter provider support, plus a built-in **Free AI** engine that needs no API key.
+- Automatic provider fallback (Gemini → Groq → OpenRouter → Free AI).
 - Modes for code generation, debugging, explanation, review, optimization, project planning and documentation.
 - Searchable, copyable command directory.
 - Code Lab templates for Python, JavaScript, HTML, C#, Unity, Android, API development and architecture.
@@ -23,7 +23,7 @@ WHIT3KID-JAILBR3KER is a responsive AI developer command center with a Node.js b
 ## Requirements
 
 - Node.js 18.17 or newer.
-- At least one provider API key.
+- No API key is required: the Free AI engine works out of the box (public free endpoints can be slow or go down; add a key for best reliability).
 
 ## Setup
 
@@ -68,7 +68,7 @@ OPENROUTER_MODEL=openrouter/free
 PORT=3000
 ```
 
-You only need one provider key. For automatic fallback, configure multiple keys. Free model availability, quotas, rate limits and model names are controlled by each provider and may change.
+Keys are optional now. Keyed providers are tried first; Free AI is the last fallback and the only one used when no key is set. For automatic fallback, configure multiple keys. Free model availability, quotas, rate limits and model names are controlled by each provider and may change.
 
 **Security:** Never put API keys in `public/`, frontend JavaScript, GitHub, screenshots or public messages. The `.env` file is excluded by `.gitignore`. Since a key was previously shared in a chat, revoke that exposed key and create a replacement before deploying.
 
@@ -83,7 +83,7 @@ You only need one provider key. For automatic fallback, configure multiple keys.
 
 ## API endpoints
 
-- `GET /api/status` — returns app version and whether each provider key is configured (never returns key values).
+- `GET /api/status` — returns (free is always `true`) app version and whether each provider key is configured (never returns key values).
 - `POST /api/chat` — sends a prompt to the selected provider or uses automatic fallback.
 
 Example request:

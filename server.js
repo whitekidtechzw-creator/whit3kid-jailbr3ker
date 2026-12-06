@@ -4,6 +4,7 @@ const express = require("express");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
+const free = require("./free");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -35,14 +36,12 @@ const apiLimiter = rateLimit({
 
 app.use("/api/", apiLimiter);
 
-const PROVIDER_ORDER = ["deepseek", "gemini", "groq", "openrouter"];
-
 function availableProviders() {
   return [
-    { id: "deepseek", key: process.env.DEEPSEEK_API_KEY },
     { id: "gemini", key: process.env.GEMINI_API_KEY },
     { id: "groq", key: process.env.GROQ_API_KEY },
-    { id: "openrouter", key: process.env.OPENROUTER_API_KEY }
+    { id: "openrouter", key: process.env.OPENROUTER_API_KEY },
+    { id: "free", key: "no-key-needed" }   // built-in free AI endpoints, always available
   ].filter(p => Boolean(p.key));
 }
 
@@ -81,7 +80,8 @@ async function callGemini(messages, mode) {
         systemInstruction: { parts: [{ text: getSystemPrompt(mode) }] },
         contents,
         generationConfig: { temperature: 0.65, maxOutputTokens: 8192 }
-      })
+      }),
+      signal: AbortSignal.timeout(25000)
     }
   );
   const data = await response.json().catch(() => ({}));
@@ -93,26 +93,19 @@ async function callGemini(messages, mode) {
 
 async function callOpenAICompatible(provider, messages, mode) {
   const isGroq = provider === "groq";
-  const isDeepSeek = provider === "deepseek";
-  const key = isDeepSeek ? process.env.DEEPSEEK_API_KEY
-    : isGroq ? process.env.GROQ_API_KEY
-    : process.env.OPENROUTER_API_KEY;
-  const model = isDeepSeek
-    ? (process.env.DEEPSEEK_MODEL || "deepseek-chat")
-    : isGroq
-      ? (process.env.GROQ_MODEL || "llama-3.3-70b-versatile")
-      : (process.env.OPENROUTER_MODEL || "openrouter/free");
-  const endpoint = isDeepSeek
-    ? "https://api.deepseek.com/chat/completions"
-    : isGroq
-      ? "https://api.groq.com/openai/v1/chat/completions"
-      : "https://openrouter.ai/api/v1/chat/completions";
+  const key = isGroq ? process.env.GROQ_API_KEY : process.env.OPENROUTER_API_KEY;
+  const model = isGroq
+    ? (process.env.GROQ_MODEL || "llama-3.3-70b-versatile")
+    : (process.env.OPENROUTER_MODEL || "openrouter/free");
+  const endpoint = isGroq
+    ? "https://api.groq.com/openai/v1/chat/completions"
+    : "https://openrouter.ai/api/v1/chat/completions";
 
   const headers = {
     "Authorization": `Bearer ${key}`,
     "Content-Type": "application/json"
   };
-  if (!isGroq && !isDeepSeek) {
+  if (!isGroq) {
     headers["HTTP-Referer"] = process.env.APP_URL || "http://localhost:3000";
     headers["X-Title"] = "WHIT3KID-JAILBR3KER";
   }
@@ -120,6 +113,7 @@ async function callOpenAICompatible(provider, messages, mode) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers,
+    signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
       model,
       messages: [
@@ -140,7 +134,14 @@ async function callOpenAICompatible(provider, messages, mode) {
   return text.trim();
 }
 
+async function callFree(messages, mode) {
+  const r = await free.ask(getSystemPrompt(mode), messages);
+  if (!r) throw new Error("free: no free endpoint answered right now.");
+  return r.text;
+}
+
 async function runProvider(provider, messages, mode) {
+  if (provider === "free") return callFree(messages, mode);
   if (provider === "gemini") return callGemini(messages, mode);
   return callOpenAICompatible(provider, messages, mode);
 }
@@ -151,10 +152,10 @@ app.get("/api/status", (req, res) => {
     developer: "WhiteKid TechZW",
     version: "3.0.0",
     providers: {
-      deepseek: Boolean(process.env.DEEPSEEK_API_KEY),
       gemini: Boolean(process.env.GEMINI_API_KEY),
       groq: Boolean(process.env.GROQ_API_KEY),
-      openrouter: Boolean(process.env.OPENROUTER_API_KEY)
+      openrouter: Boolean(process.env.OPENROUTER_API_KEY),
+      free: true
     }
   });
 });
@@ -182,20 +183,15 @@ app.post("/api/chat", async (req, res) => {
 
   const messages = [...safeHistory, { role: "user", content: message.trim() }];
   const configured = availableProviders();
-  if (!configured.length) {
-    return res.status(503).json({
-      error: "No AI provider is configured. Add at least one API key to the server .env file."
-    });
-  }
 
-  const validIds = PROVIDER_ORDER;
+  const validIds = ["gemini", "groq", "openrouter", "free"];
   if (provider !== "auto" && !validIds.includes(provider)) {
     return res.status(400).json({ error: "Unknown AI provider." });
   }
 
   const ordered = provider === "auto"
-    ? PROVIDER_ORDER
-    : [provider, ...PROVIDER_ORDER.filter(id => id !== provider)];
+    ? ["gemini", "groq", "openrouter", "free"]
+    : [provider, ...["gemini", "groq", "openrouter", "free"].filter(id => id !== provider)];
 
   const attempts = ordered.filter(id => configured.some(p => p.id === id));
   const errors = [];
